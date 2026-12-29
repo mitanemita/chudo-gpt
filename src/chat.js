@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { runIsolated } from './parser/runner.js';
 import { buildSearchQuery, ProviderError } from './providers.js';
 import { SCENARIOS } from './scenarios.js';
-import { AppError, DAY, cleanText, fmtDate, isUuid, maskPii, token } from './util.js';
+import { AppError, DAY, HOUR, cleanText, fmtDate, isUuid, maskPii, token } from './util.js';
 
 const PROMPT_RESERVE = 450; // токены под инструкцию, которую добавляет n8n
 const IMAGE_TOKENS = 1024;
@@ -18,7 +18,7 @@ const PARSE_ERRORS = {
 };
 
 const unavailable = () => new AppError(503, 'model_unavailable', 'Помощник сейчас не отвечает. Вопрос не списан. Попробуйте ещё раз через минуту.');
-const stripTags = (s) => s.replace(/<\/?(document|search_results)>/gi, '');
+const stripTags = (s) => s.replace(/<(\/?\s*(?:document|search_results))/gi, '‹$1');
 
 export function wavSeconds(buf) {
   if (buf.length < 44 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 16) !== 'WAVEfmt ' || buf.toString('latin1', 36, 40) !== 'data') return null;
@@ -29,6 +29,7 @@ export function wavSeconds(buf) {
 
 export function createChat({ db, cfg, limits, providers, now, log, onSpend }) {
   const tickets = new Map();
+  const failures = new Map();
   const { tariffs } = cfg;
 
   // ---- шлюз к моделям для n8n ----
@@ -140,6 +141,9 @@ export function createChat({ db, cfg, limits, providers, now, log, onSpend }) {
 
   async function withReservation(user, requestId, counters, opts, fn) {
     if (typeof requestId !== 'string' || !/^[\w-]{8,64}$/.test(requestId)) throw new AppError(400, 'bad_request', 'Обновите страницу и попробуйте снова.');
+    // Неудачные попытки не списываются, поэтому ограничиваем их число.
+    const fails = (failures.get(user.id) || []).filter((t) => now() - t < HOUR);
+    if (fails.length >= 15) throw new AppError(429, 'too_many_failures', 'Слишком много неудачных попыток. Попробуйте через час.');
     const res = await limits.reserve(user, requestId, counters, opts);
     if (res.duplicate) {
       if (!res.duplicate.conversation_id) throw new AppError(409, 'duplicate', 'Этот запрос уже выполнен.');
@@ -149,6 +153,8 @@ export function createChat({ db, cfg, limits, providers, now, log, onSpend }) {
       return await fn(res);
     } catch (e) {
       await limits.release(res);
+      if (failures.size > 10000) failures.clear();
+      failures.set(user.id, [...fails, now().getTime()]);
       throw e;
     }
   }

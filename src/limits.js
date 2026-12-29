@@ -164,7 +164,10 @@ export function createLimits({ db, cfg, now }) {
     });
   }
 
-  const commit = (q, res, conversationId = null) => q.query(`UPDATE requests SET status='done', conversation_id=$2 WHERE id=$1`, [res.id, conversationId]);
+  const commit = async (q, res, conversationId = null) => {
+    const r = await q.query(`UPDATE requests SET status='done', conversation_id=$2 WHERE id=$1`, [res.id, conversationId]);
+    if (!r.rowCount) throw new AppError(503, 'expired', 'Ответ занял слишком много времени. Попробуйте ещё раз.');
+  };
   const release = (res) => db.tx(async (t) => {
     await t.query('DELETE FROM usage_events WHERE id = ANY($1)', [res.eventIds]);
     await t.query('DELETE FROM requests WHERE id=$1', [res.id]);

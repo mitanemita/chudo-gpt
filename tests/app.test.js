@@ -96,6 +96,7 @@ test('изоляция пользователей и защита', async (t) =>
   assert.equal((await ctx.app.inject({ url: '/api/conversations' })).statusCode, 401);
   assert.equal((await a.req('POST', '/api/chat', { text: 'x', requestId: rid() }, { origin: 'https://evil.example' })).status, 403);
   assert.equal((await ctx.app.inject({ method: 'POST', url: '/api/auth/start', payload: { acceptTerms: true } })).statusCode, 400);
+  assert.equal((await a.req('POST', '/%61pi/chat', { text: 'x', requestId: rid() }, { origin: 'https://evil.example' })).status, 403);
   assert.equal((await fetch(`${ctx.internalUrl}/internal/report`)).status, 401);
   assert.equal((await ctx.app.inject({ url: '/internal/report' })).statusCode, 404);
   assert.match((await ctx.app.inject({ url: '/' })).headers['content-security-policy'], /default-src 'self'/);

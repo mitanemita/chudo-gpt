@@ -59,13 +59,15 @@ export async function createApp(cfg, overrides = {}) {
   const csp = `default-src 'self'; script-src 'self'${cap}; style-src 'self'${cap ? " 'unsafe-inline'" : ''}; img-src 'self' data: blob:${cap}; connect-src 'self'${cap}; frame-src${cap || " 'none'"}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 
   const hits = new Map();
-  const sweep = setInterval(() => hits.clear(), 60e3).unref();
+  const uploads = new Map();
+  const sweep = setInterval(() => { hits.clear(); uploads.clear(); }, 60e3).unref();
 
   app.addHook('onRequest', async (req, reply) => {
     reply.headers({ 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'microphone=(self), camera=(), geolocation=()' });
     if (cfg.secureCookies) reply.header('Strict-Transport-Security', 'max-age=31536000');
-    const url = req.url;
-    if (!url.startsWith('/api/') && !url.startsWith('/auth/') && !url.startsWith('/demo/')) return;
+    // Проверяем сопоставленный маршрут: исходный путь может быть закодирован.
+    const url = req.routeOptions?.url || '';
+    if (!/^\/(api|auth|demo)\//.test(url)) return;
     reply.header('Cache-Control', 'no-store');
     const n = (hits.get(req.ip) || 0) + 1;
     hits.set(req.ip, n);
@@ -182,7 +184,7 @@ export async function createApp(cfg, overrides = {}) {
         await login(req, reply, await providers.vk.exchange({ code, verifier: row.verifier, deviceId, state }), row.terms_version);
         return reply.redirect('/');
       } catch (e) {
-        log('login failed', e.status || e.message?.slice(0, 20));
+        log('login failed', e.status || e.name);
         return reply.redirect('/?login=failed');
       }
     });
@@ -243,6 +245,9 @@ export async function createApp(cfg, overrides = {}) {
   app.post('/api/attachments', { preHandler: auth }, async (req) => {
     const kind = req.query.kind;
     const ent = await chat.precheckUpload(req.user, kind);
+    const n = (uploads.get(req.user.id) || 0) + 1;
+    uploads.set(req.user.id, n);
+    if (n > 10) throw new AppError(429, 'rate', 'Слишком много загрузок. Подождите минуту.');
     const max = kind === 'photo' ? cfg.files.photoMaxBytes : cfg.files.fileMaxBytes;
     const file = await req.file({ limits: { fileSize: max, files: 1 } });
     if (!file) throw new AppError(400, 'bad_request', 'Выберите файл.');

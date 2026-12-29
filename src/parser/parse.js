@@ -70,7 +70,7 @@ function parseDocx(buf, o) {
   if (!doc) throw new ParseError('bad_type');
   const xml = Buffer.from(doc).toString('utf8');
   const parts = [];
-  const re = /<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<\/w:p>|<w:(?:br|tab)\b[^>]*>/g;
+  const re = /<w:t(?:\s[^<>]*)?>([^<]*)<\/w:t>|<\/w:p>|<w:(?:br|tab)\b[^<>]*>/g;
   for (let m; (m = re.exec(xml));) parts.push(m[1] ?? (m[0].startsWith('<w:tab') ? ' ' : '\n'));
   const text = clean(parts.join('').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'));
   if (!text) throw new ParseError('empty');
