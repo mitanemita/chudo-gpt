@@ -1,0 +1,171 @@
+{
+  "id": "reportWorkflow01",
+  "name": "Ежедневный отчёт",
+  "active": true,
+  "nodes": [
+    {
+      "id": "6f37d847-c769-4ca9-a208-046c193cc2c9",
+      "position": [
+        0,
+        0
+      ],
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b2f9be59-f430-425c-aa93-d401e393a0ae",
+      "position": [
+        240,
+        0
+      ],
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "e98d2f00-1da5-478b-a948-2efbdf5770dc",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "internalAuth0001",
+          "name": "Internal app auth"
+        }
+      },
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "report",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "ca6a7ddd-8b50-4485-a566-3c554f875476",
+      "position": [
+        480,
+        0
+      ],
+      "name": "Load stats",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "internalAuth0001",
+          "name": "Internal app auth"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "http://app:3001/internal/report",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "77ed987c-b6a8-46c7-a7a6-c597f8b83939",
+      "position": [
+        720,
+        0
+      ],
+      "name": "Compose",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Составляет ежедневный отчёт владельцу.\nfunction composeReport(r) {\n  const rub = (n) => `${Number(n || 0).toFixed(2)} ₽`;\n  const lines = [\n    `Отчёт «${r.appName}» за ${r.date}`,\n    '',\n    `Новых пользователей: ${r.newUsers} (всего ${r.totalUsers})`,\n    `Активных подписок: ${r.activeSubs}`,\n    `Оплат: ${r.payments} на ${rub(r.revenue)}, из них автопродлений: ${r.renewals}`,\n    `Неудачных автопродлений: ${r.failedRenewals}`,\n    `Возвраты: ${rub(r.refunds)}`,\n    `Расход на нейросети: ${rub(r.cost)} (бесплатный тариф: ${rub(r.freeCost)})`,\n    `Токены: вход ${r.tokensIn}, выход ${r.tokensOut}, рассуждения ${r.tokensReasoning}`,\n    `Ответов через резервную модель: ${r.fallbackCalls}`,\n    '',\n    'По видам:',\n    ...(r.byKind || []).map((k) => `  ${k.kind}: ${k.count} — ${rub(k.cost)}`),\n  ];\n  if (r.alerts && r.alerts.length) lines.push('', 'Предупреждения:', ...r.alerts.map((a) => `  ${a}`));\n  return { subject: `${r.appName}: отчёт за ${r.date}`, text: lines.join('\\n') };\n}\n\nreturn [{ json: composeReport($input.first().json) }];"
+      }
+    },
+    {
+      "id": "eccb210d-ccc5-497f-a1d7-0cf94374bb6d",
+      "position": [
+        960,
+        0
+      ],
+      "name": "Send",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "internalAuth0001",
+          "name": "Internal app auth"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "http://app:3001/internal/report/send",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Load stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Load stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load stats": {
+      "main": [
+        [
+          {
+            "node": "Compose",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose": {
+      "main": [
+        [
+          {
+            "node": "Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "timezone": "Europe/Moscow"
+  }
+}
