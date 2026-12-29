@@ -1,0 +1,144 @@
+name: assistant
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Задайте APP_DB_PASSWORD}
+      N8N_DB_PASSWORD: ${N8N_DB_PASSWORD:?Задайте N8N_DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"], interval: 5s, retries: 20 }
+    networks: [backend]
+
+  parser:
+    build: .
+    image: assistant-app
+    command: ["node", "src/parser/service.js"]
+    restart: unless-stopped
+    logging: *logging
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    pids_limit: 100
+    networks: [sandbox]
+
+  app:
+    build: .
+    image: assistant-app
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env
+    environment:
+      APP_ENV: production
+      DEMO_MODE: "false"
+      PORT: "3000"
+      INTERNAL_PORT: "3001"
+      HOST: 0.0.0.0
+      INTERNAL_HOST: 0.0.0.0
+      TRUST_PROXY: "true"
+      DATABASE_URL: postgres://app:${APP_DB_PASSWORD}@db:5432/app
+      N8N_WEBHOOK_URL: http://n8n:5678/webhook
+      PARSER_URL: http://parser:4000
+      POSTGRES_PASSWORD: ""
+      N8N_DB_PASSWORD: ""
+      N8N_ENCRYPTION_KEY: ""
+      N8N_OWNER_PASSWORD: ""
+      BACKUP_PASSPHRASE: ""
+    volumes:
+      - ./config:/app/config:ro
+      - ./legal:/app/legal:ro
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      db: { condition: service_healthy }
+      parser: { condition: service_started }
+    healthcheck: { test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval: 15s, retries: 5 }
+    networks: [front, backend, sandbox, egress]
+
+  n8n:
+    image: n8nio/n8n:2.50.21
+    entrypoint: ["tini", "--", "/bin/sh", "/n8n-start.sh"]
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: db
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: n8n
+      DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Задайте N8N_ENCRYPTION_KEY}
+      INTERNAL_SECRET: ${INTERNAL_SECRET:?Задайте INTERNAL_SECRET}
+      N8N_OWNER_EMAIL: ${N8N_OWNER_EMAIL:?Задайте N8N_OWNER_EMAIL}
+      N8N_OWNER_PASSWORD: ${N8N_OWNER_PASSWORD:?Задайте N8N_OWNER_PASSWORD}
+      GENERIC_TIMEZONE: Europe/Moscow
+      TZ: Europe/Moscow
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_SAVE_ON_ERROR: none
+      EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS: "false"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_HARD_DELETE_BUFFER: "1"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false"
+    volumes:
+      - n8n:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+      - ./deploy/n8n-start.sh:/n8n-start.sh:ro
+    # Интерфейс n8n доступен только с самого сервера (через SSH-туннель).
+    ports: ["127.0.0.1:5678:5678"]
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [backend, admin]
+
+  backup:
+    build: { context: ./deploy, dockerfile: Dockerfile.backup }
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?Задайте BACKUP_PASSPHRASE}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      TZ: Europe/Moscow
+    volumes: ["${BACKUP_DIR:-./backups}:/backups"]
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [backend]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      DOMAIN: ${DOMAIN:?Задайте DOMAIN}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [app]
+    networks: [front]
+
+networks:
+  front: {}
+  egress: {}
+  admin: {}
+  backend: { internal: true }
+  sandbox: { internal: true }
+
+volumes: { db: {}, n8n: {}, caddy: {} }

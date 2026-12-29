@@ -1,0 +1,54 @@
+{
+  "periodDays": 30,
+  "windowHours": 5,
+  "charsPerToken": 2.5,
+  "searchExtraInputTokens": 2000,
+  "plans": {
+    "free": {
+      "name": "Бесплатный",
+      "priceRub": 0,
+      "maxInputChars": 3000,
+      "limits": {
+        "question": [3, 5, 150],
+        "voice": [3, 5, 150],
+        "search": [1, 1, 30],
+        "photo": null,
+        "file": null,
+        "image": null
+      },
+      "tokens": { "question": [2000, 600] }
+    },
+    "light": {
+      "name": "Лёгкий",
+      "priceRub": 500,
+      "maxInputChars": 5000,
+      "limits": {
+        "question": [10, 20, 200],
+        "voice": [10, 20, 200],
+        "search": [3, 5, 30],
+        "photo": null,
+        "file": null,
+        "image": null
+      },
+      "tokens": { "question": [3000, 800] }
+    },
+    "pro": {
+      "name": "Про",
+      "priceRub": 3000,
+      "maxInputChars": 6000,
+      "limits": {
+        "question": [35, 80, 1200],
+        "voice": [35, 80, 1200],
+        "search": [10, 20, 150],
+        "photo": [10, 20, 200],
+        "file": [3, 5, 50],
+        "image": [5, 10, 100]
+      },
+      "tokens": {
+        "question": [4000, 1000],
+        "photo": [5000, 1000],
+        "file": [16000, 1200]
+      }
+    }
+  }
+}
